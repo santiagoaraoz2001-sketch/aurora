@@ -1,0 +1,34 @@
+[package]
+name = "aurora"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Color-code and animate terminal command output"
+license = "MIT"
+repository = "https://github.com/santiagoaraoz/aurora"
+readme = "README.md"
+categories = ["command-line-utilities"]
+keywords = ["terminal", "color", "pty", "ansi", "cli"]
+
+[[bin]]
+name = "aurora"
+path = "src/main.rs"
+
+[dependencies]
+clap         = { version = "4.6", features = ["derive", "wrap_help"] }
+regex        = { version = "1.12", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
+portable-pty = "0.9"
+vte          = "0.15"
+crossterm    = { version = "0.29", default-features = false }
+serde        = { version = "1", features = ["derive"] }
+toml         = "0.9"
+etcetera     = "0.11"
+anyhow       = "1"
+signal-hook  = "0.3"
+
+[profile.release]
+opt-level     = 3
+lto           = "thin"
+codegen-units = 1
+strip         = "symbols"
+panic         = "abort"
