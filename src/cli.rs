@@ -59,8 +59,10 @@ pub struct WrapArgs {
     #[arg(long)]
     pub no_anim: bool,
 
-    /// Theme name (built-in: `tokyo-night`, `catppuccin-mocha`).
-    #[arg(long, default_value = "tokyo-night")]
+    /// Theme name. Only `auto` is built in — aurora uses the terminal's own
+    /// ANSI palette so colors match your terminal theme automatically.
+    /// Legacy theme names are accepted as aliases but all resolve to `auto`.
+    #[arg(long, default_value = "auto")]
     pub theme: String,
 
     /// The command and its arguments. Use `--` to separate.

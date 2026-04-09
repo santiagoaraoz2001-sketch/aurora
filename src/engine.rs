@@ -126,7 +126,7 @@ pub fn line_has_error(line: &str, rules: &RuleSet) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::tokyo_night;
+    use crate::theme::auto;
 
     fn rs() -> RuleSet {
         RuleSet::for_command("test")
@@ -134,7 +134,7 @@ mod tests {
 
     fn colorize(line: &str) -> String {
         let mut out = Vec::new();
-        colorize_line(line, &rs(), &tokyo_night(), &mut out);
+        colorize_line(line, &rs(), &auto(), &mut out);
         String::from_utf8(out).unwrap()
     }
 

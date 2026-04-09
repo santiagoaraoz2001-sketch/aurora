@@ -10,8 +10,10 @@ use std::path::PathBuf;
 #[derive(Debug, Default, Deserialize, Clone)]
 #[serde(default)]
 pub struct Config {
-    /// Theme name. Built-ins: `tokyo-night`, `catppuccin-mocha`, `dracula`.
-    /// Defaults to `tokyo-night`.
+    /// Theme name. Currently only `auto` is supported (uses the terminal's
+    /// active ANSI palette so colors automatically match your terminal
+    /// theme). Legacy names like `tokyo-night` / `catppuccin-mocha` /
+    /// `dracula` are accepted as aliases but all resolve to `auto`.
     pub theme: Option<String>,
 
     /// Animation toggles.
@@ -71,9 +73,7 @@ impl Config {
 
     /// Effective theme name (config + override).
     pub fn theme_name<'a>(&'a self, override_name: Option<&'a str>) -> &'a str {
-        override_name
-            .or(self.theme.as_deref())
-            .unwrap_or("tokyo-night")
+        override_name.or(self.theme.as_deref()).unwrap_or("auto")
     }
 }
 
@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn empty_config_uses_defaults() {
         let c = Config::default();
-        assert_eq!(c.theme_name(None), "tokyo-night");
+        assert_eq!(c.theme_name(None), "auto");
         assert_eq!(c.theme_name(Some("dracula")), "dracula");
     }
 

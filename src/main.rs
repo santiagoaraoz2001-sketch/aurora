@@ -73,15 +73,12 @@ fn wrap(args: cli::WrapArgs) -> Result<i32> {
     }
 
     // Load config file (silently uses defaults if missing/invalid).
-    let cfg = config::Config::load();
+    let _cfg = config::Config::load();
 
-    // Theme: CLI flag overrides config which overrides built-in default.
-    let theme_name = if args.theme != "tokyo-night" {
-        args.theme.as_str()
-    } else {
-        cfg.theme_name(None)
-    };
-    let theme = theme::Theme::by_name(theme_name);
+    // Theme: currently all names resolve to `auto` (ANSI-slot theme that
+    // adapts to the terminal's active palette). The name-to-theme hook is
+    // kept for forward compatibility with future user-defined themes.
+    let theme = theme::Theme::by_name(&args.theme);
 
     runloop::run(argv, theme)
 }
@@ -135,7 +132,7 @@ fn allowlist(action: AllowlistAction) -> Result<i32> {
 }
 
 fn demo() {
-    let theme = theme::tokyo_night();
+    let theme = theme::auto();
     let rules = rules::RuleSet::for_command("demo");
     let lines = [
         "INFO: aurora is starting up at 2026-04-08T12:34:56Z",

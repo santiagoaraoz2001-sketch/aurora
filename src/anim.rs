@@ -229,7 +229,7 @@ mod tests {
     fn spinner_disabled_is_inert() {
         let mut s = Spinner::new(false, 24);
         let mut out = Vec::new();
-        let theme = crate::theme::tokyo_night();
+        let theme = crate::theme::auto();
         s.on_tick(&mut out, &theme);
         assert!(out.is_empty());
     }

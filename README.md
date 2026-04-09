@@ -4,6 +4,8 @@
 
 `aurora` wraps shell commands in a PTY and applies pattern-based ANSI colorization to errors, warnings, file paths, URLs, numbers, hashes, stack frames, build progress, HTTP statuses, IPs, and UUIDs. When the wrapped command enters an alternate-screen TUI (vim, htop, btop, k9s, lazygit, less, claude code), aurora gets out of the way and forwards bytes verbatim — including sixel/Kitty graphics, OSC 52 clipboard, and bracketed paste.
 
+**Colors adapt to your terminal theme automatically.** Aurora uses the 16-color ANSI palette, not hardcoded RGB, so the actual hues come from whatever theme your terminal is currently using — TokyoNight, Catppuccin, Dracula, Solarized, Gruvbox, or the plain default. Change your terminal theme and aurora's output updates with it. High contrast on the default palette thanks to bright variants + bold on critical roles.
+
 It is **purely additive**: aurora colors output from commands you have not already replaced with a modern alternative. Use it alongside `eza`, `bat`, `fd`, `fzf`, `delta`, `btop`, and friends — no conflicts.
 
 ## Why
@@ -13,7 +15,7 @@ Modern Unix gives you beautiful replacements for `ls`, `cat`, `find`, `top`, `du
 ## Highlights
 
 - **30+ built-in patterns** covering Python tracebacks, Rust panics, gcc/clang errors, JS stack traces, Go errors, build progress brackets (`[1/4]`, `[BUILD]`, `[ERROR]`), HTTP status codes, ISO timestamps, IPv4 addresses, git SHAs, UUIDs, JSON keys, and more.
-- **Truecolor themes**: ships with `tokyo-night` (default), `catppuccin-mocha`, and `dracula`.
+- **Terminal-native colors**: uses ANSI color slots (`\e[31m`, `\e[91m`) so hues come from your terminal's active theme. Change your terminal theme → aurora's output matches.
 - **Transparent passthrough** for full-screen TUIs via byte-level alternate-screen detection (`vte` parser, the same one Alacritty uses).
 - **Zero-overhead bypass** when stdout is piped or `NO_COLOR` is set — aurora `exec`s the child directly without opening a PTY.
 - **Per-command rule scopes**: extra rules fire only when the wrapped command matches (e.g., cargo's `Compiling` / `Finished` highlighting).
@@ -26,7 +28,7 @@ Modern Unix gives you beautiful replacements for `ls`, `cat`, `find`, `top`, `du
 
 From source:
 ```bash
-git clone https://github.com/santiagoaraoz/aurora
+git clone https://github.com/santiagoaraoz2001-sketch/aurora
 cd aurora
 cargo install --path .
 ```
@@ -49,11 +51,14 @@ aurora wrap -- cargo build
 
 The `--` separates aurora's flags from the wrapped command. Without `--`, clap might consume your command's flags.
 
-### Switch themes
+### Change theme (hint: you don't need to)
+
+Aurora uses your terminal's current palette automatically. To change aurora's appearance, change your terminal's theme. If you want to mimic a specific named theme, set that theme in Ghostty / iTerm / kitty / whatever.
+
+The `--theme` flag is accepted for forward compatibility but currently all names resolve to `auto`:
 
 ```bash
-aurora wrap --theme catppuccin-mocha -- cargo build
-aurora wrap --theme dracula -- python3 main.py
+aurora wrap --theme auto -- cargo build   # same as default
 ```
 
 ### Disable animations
@@ -103,7 +108,7 @@ The allowlist is re-read on every invocation, so changes take effect immediately
 Optional config file at `~/.config/aurora/config.toml`:
 
 ```toml
-theme = "catppuccin-mocha"
+theme = "auto"   # currently the only option
 
 [animations]
 enabled = true
@@ -134,17 +139,32 @@ Three load-bearing decisions make aurora work:
 
 No async runtime. Three OS threads (child reader, stdin forwarder, master writer) plus the main loop with `mpsc::Receiver::recv_timeout(16ms)` for the free idle timer. Sub-5ms startup, 1.5MB binary.
 
-## Themes
+## Colors
 
-Built-in (truecolor):
+Aurora uses ANSI color slots 0–15 and lets your terminal decide the actual hues. This is the same approach `git`, `ls --color`, and `bat` use, and it means:
 
-| Name | Source |
-|---|---|
-| `tokyo-night` (default) | Tokyo Night Storm palette |
-| `catppuccin-mocha` | Catppuccin Mocha palette |
-| `dracula` | Dracula palette |
+- **Your terminal theme wins.** Whatever palette Ghostty / iTerm / kitty is configured with is what aurora uses.
+- **No "wrong colors"** that clash with the rest of your terminal chrome.
+- **No config needed** — aurora looks native out of the box on every palette.
+- **High contrast on the default palette** because critical roles use bright variants + bold.
 
-Each theme assigns truecolor RGB + optional bold/dim/italic/underline to 13 semantic roles: `error`, `warning`, `success`, `path`, `url`, `number`, `hash`, `frame`, `info`, `dim`, `accent`, `ip`, `json`.
+The default (and only) built-in theme maps 13 semantic roles to ANSI slots:
+
+| Role | ANSI slot | Attributes |
+|---|---|---|
+| error | bright red | **bold** |
+| warning | bright yellow | |
+| success | bright green | |
+| path | bright blue | <u>underlined</u> |
+| url | bright cyan | <u>underlined</u> |
+| number | yellow | |
+| hash | magenta | dim |
+| frame | bright black (grey) | dim |
+| info | cyan | |
+| dim | bright black (grey) | |
+| accent | bright magenta | |
+| ip | green | |
+| json | terminal default | |
 
 ## Built-in patterns
 

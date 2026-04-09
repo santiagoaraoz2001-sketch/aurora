@@ -1,11 +1,18 @@
-//! Color theme: semantic roles → ANSI SGR codes.
+//! Color theme: semantic roles → ANSI color codes.
+//!
+//! Aurora uses the terminal's own 16-color palette (ANSI slots 0–15) rather
+//! than hardcoded RGB. This means aurora's output automatically matches
+//! whatever theme the user has configured in their terminal — Tokyo Night,
+//! Catppuccin, Dracula, Solarized, Gruvbox, the default, anything. No
+//! detection, no config, no palette files. When the user changes their
+//! Ghostty / iTerm / kitty / wezterm theme, aurora's output updates with it.
+//!
+//! The built-in "auto" theme uses bright variants + bold on critical roles
+//! (error, URL, path) to ensure high contrast on any palette, including the
+//! plain default terminal palette where nothing has been customized.
 //!
 //! A `Theme` maps each `Role` to a `Style`. Styles are written to a
 //! pre-allocated `Vec<u8>` to avoid per-line allocations on the hot path.
-//!
-//! All themes use truecolor (24-bit RGB SGR `38;2;r;g;b`). If the user's
-//! terminal does not support truecolor, the env gate in `env.rs` returns
-//! `Bypass` and we never touch this module.
 
 use std::io::Write;
 
@@ -28,12 +35,64 @@ pub enum Role {
     Json,
 }
 
-/// Concrete style: truecolor RGB plus optional attributes.
-#[derive(Copy, Clone, Debug, Default)]
+/// Standard ANSI color palette (16 slots + default). The terminal's active
+/// theme determines what RGB value each slot renders as — aurora never
+/// commits to a specific hue, so its output matches whatever palette the
+/// user has configured in their terminal emulator.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum AnsiColor {
+    Black,
+    Red,
+    Green,
+    Yellow,
+    Blue,
+    Magenta,
+    Cyan,
+    White,
+    BrightBlack,
+    BrightRed,
+    BrightGreen,
+    BrightYellow,
+    BrightBlue,
+    BrightMagenta,
+    BrightCyan,
+    BrightWhite,
+    /// Inherit the terminal's default foreground.
+    Default,
+}
+
+impl AnsiColor {
+    /// The SGR foreground code for this color. Returns `None` for `Default`
+    /// (no color code is emitted, letting the terminal use its foreground).
+    pub fn sgr_fg(self) -> Option<u8> {
+        match self {
+            AnsiColor::Default => None,
+            AnsiColor::Black => Some(30),
+            AnsiColor::Red => Some(31),
+            AnsiColor::Green => Some(32),
+            AnsiColor::Yellow => Some(33),
+            AnsiColor::Blue => Some(34),
+            AnsiColor::Magenta => Some(35),
+            AnsiColor::Cyan => Some(36),
+            AnsiColor::White => Some(37),
+            AnsiColor::BrightBlack => Some(90),
+            AnsiColor::BrightRed => Some(91),
+            AnsiColor::BrightGreen => Some(92),
+            AnsiColor::BrightYellow => Some(93),
+            AnsiColor::BrightBlue => Some(94),
+            AnsiColor::BrightMagenta => Some(95),
+            AnsiColor::BrightCyan => Some(96),
+            AnsiColor::BrightWhite => Some(97),
+        }
+    }
+}
+
+/// Concrete style: an ANSI color slot plus optional attributes. The actual
+/// RGB hue of `color` is determined by the terminal's active theme — aurora
+/// never hardcodes colors.
+#[derive(Copy, Clone, Debug)]
 pub struct Style {
-    pub r: u8,
-    pub g: u8,
-    pub b: u8,
+    pub color: AnsiColor,
     pub bold: bool,
     pub dim: bool,
     pub italic: bool,
@@ -41,11 +100,9 @@ pub struct Style {
 }
 
 impl Style {
-    pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
+    pub const fn new(color: AnsiColor) -> Self {
         Self {
-            r,
-            g,
-            b,
+            color,
             bold: false,
             dim: false,
             italic: false,
@@ -64,34 +121,57 @@ impl Style {
         self.underline = true;
         self
     }
+    pub const fn italic(mut self) -> Self {
+        self.italic = true;
+        self
+    }
 
     /// Write the SGR opening sequence for this style into `out`. No allocation.
+    /// Emits `ESC [ <attrs> ; <color> m` using standard ANSI color codes so
+    /// the terminal's palette determines the rendered hue.
     pub fn open(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(b"\x1b[");
-        let mut wrote_attr = false;
-        let push = |c: &str, out: &mut Vec<u8>, wrote: &mut bool| {
-            if *wrote {
-                out.push(b';');
+        let mut first = true;
+
+        // Helper: push a ';' separator if we've already written something,
+        // then write a single-byte SGR parameter.
+        let mut put = |byte: u8, buf: &mut Vec<u8>, first: &mut bool| {
+            if !*first {
+                buf.push(b';');
             }
-            out.extend_from_slice(c.as_bytes());
-            *wrote = true;
+            buf.push(byte);
+            *first = false;
         };
+
         if self.bold {
-            push("1", out, &mut wrote_attr);
+            put(b'1', out, &mut first);
         }
         if self.dim {
-            push("2", out, &mut wrote_attr);
+            put(b'2', out, &mut first);
         }
         if self.italic {
-            push("3", out, &mut wrote_attr);
+            put(b'3', out, &mut first);
         }
         if self.underline {
-            push("4", out, &mut wrote_attr);
+            put(b'4', out, &mut first);
         }
-        if wrote_attr {
-            out.push(b';');
+
+        // Color (if any). 2-digit SGR codes so we use `write!` not `put`.
+        if let Some(sgr) = self.color.sgr_fg() {
+            if !first {
+                out.push(b';');
+            }
+            let _ = write!(out, "{}", sgr);
+            first = false;
         }
-        let _ = write!(out, "38;2;{};{};{}m", self.r, self.g, self.b);
+
+        if first {
+            // No attributes and no color → emit ESC [ 0 m (reset, effectively
+            // a no-op wrapper). Defensive: `auto()` always sets at least a
+            // color on non-JSON roles, but we handle it for correctness.
+            out.push(b'0');
+        }
+        out.push(b'm');
     }
 }
 
@@ -135,73 +215,40 @@ impl Theme {
         }
     }
 
-    /// Resolve a built-in theme by name. Falls back to Tokyo Night.
-    pub fn by_name(name: &str) -> Self {
-        match name {
-            "catppuccin-mocha" | "catppuccin" | "mocha" => catppuccin_mocha(),
-            "dracula" => dracula(),
-            _ => tokyo_night(),
-        }
+    /// Resolve a built-in theme by name. Currently there is only one built-in
+    /// theme — `auto` — which uses ANSI color slots and therefore adapts
+    /// automatically to the terminal's active palette. Legacy names
+    /// (`tokyo-night`, `catppuccin-mocha`, `dracula`) are accepted as aliases
+    /// but all resolve to `auto`: aurora no longer ships hardcoded RGB
+    /// palettes because they would clash with the user's own terminal theme.
+    pub fn by_name(_name: &str) -> Self {
+        auto()
     }
 }
 
-/// Tokyo Night Storm — default theme. Matches the user's Ghostty + Starship.
-pub fn tokyo_night() -> Theme {
+/// The default (and only) built-in theme. Uses ANSI color slots 0–15 so the
+/// terminal's active palette determines the actual hues.
+///
+/// Design: bright variants + bold on critical roles (error, URL, path) for
+/// high contrast on any palette including the plain default. Subtle dim grey
+/// for long incidental spans (hashes, stack frames) so they don't dominate.
+pub fn auto() -> Theme {
+    use AnsiColor::*;
     Theme {
-        name: "tokyo-night",
-        error: Style::rgb(0xf7, 0x76, 0x8e).bold(), // red
-        warning: Style::rgb(0xe0, 0xaf, 0x68),      // yellow
-        success: Style::rgb(0x9e, 0xce, 0x6a),      // green
-        path: Style::rgb(0x7a, 0xa2, 0xf7).underline(), // blue
-        url: Style::rgb(0x7d, 0xcf, 0xff).underline(), // cyan
-        number: Style::rgb(0xff, 0x9e, 0x64),       // orange
-        hash: Style::rgb(0xbb, 0x9a, 0xf7).dim(),   // magenta
-        frame: Style::rgb(0x56, 0x5f, 0x89).dim(),  // grey
-        info: Style::rgb(0x7d, 0xcf, 0xff),         // cyan
-        dim: Style::rgb(0x56, 0x5f, 0x89).dim(),
-        accent: Style::rgb(0xbb, 0x9a, 0xf7),
-        ip: Style::rgb(0x73, 0xda, 0xca), // teal
-        json: Style::rgb(0xc0, 0xca, 0xf5),
-    }
-}
-
-/// Catppuccin Mocha — matches the user's vivid LS_COLORS and FZF theme.
-pub fn catppuccin_mocha() -> Theme {
-    Theme {
-        name: "catppuccin-mocha",
-        error: Style::rgb(0xf3, 0x8b, 0xa8).bold(),
-        warning: Style::rgb(0xf9, 0xe2, 0xaf),
-        success: Style::rgb(0xa6, 0xe3, 0xa1),
-        path: Style::rgb(0x89, 0xb4, 0xfa).underline(),
-        url: Style::rgb(0x74, 0xc7, 0xec).underline(),
-        number: Style::rgb(0xfa, 0xb3, 0x87),
-        hash: Style::rgb(0xcb, 0xa6, 0xf7).dim(),
-        frame: Style::rgb(0x58, 0x5b, 0x70).dim(),
-        info: Style::rgb(0x89, 0xdc, 0xeb),
-        dim: Style::rgb(0x6c, 0x70, 0x86).dim(),
-        accent: Style::rgb(0xcb, 0xa6, 0xf7),
-        ip: Style::rgb(0x94, 0xe2, 0xd5),
-        json: Style::rgb(0xcd, 0xd6, 0xf4),
-    }
-}
-
-/// Dracula — matches the user's delta git diff theme.
-pub fn dracula() -> Theme {
-    Theme {
-        name: "dracula",
-        error: Style::rgb(0xff, 0x55, 0x55).bold(),
-        warning: Style::rgb(0xf1, 0xfa, 0x8c),
-        success: Style::rgb(0x50, 0xfa, 0x7b),
-        path: Style::rgb(0x8b, 0xe9, 0xfd).underline(),
-        url: Style::rgb(0x8b, 0xe9, 0xfd).underline(),
-        number: Style::rgb(0xff, 0xb8, 0x6c),
-        hash: Style::rgb(0xbd, 0x93, 0xf9).dim(),
-        frame: Style::rgb(0x62, 0x72, 0xa4).dim(),
-        info: Style::rgb(0x8b, 0xe9, 0xfd),
-        dim: Style::rgb(0x62, 0x72, 0xa4).dim(),
-        accent: Style::rgb(0xff, 0x79, 0xc6),
-        ip: Style::rgb(0x50, 0xfa, 0x7b),
-        json: Style::rgb(0xf8, 0xf8, 0xf2),
+        name: "auto",
+        error: Style::new(BrightRed).bold(),
+        warning: Style::new(BrightYellow),
+        success: Style::new(BrightGreen),
+        path: Style::new(BrightBlue).underline(),
+        url: Style::new(BrightCyan).underline(),
+        number: Style::new(Yellow),
+        hash: Style::new(Magenta).dim(),
+        frame: Style::new(BrightBlack).dim(),
+        info: Style::new(Cyan),
+        dim: Style::new(BrightBlack),
+        accent: Style::new(BrightMagenta),
+        ip: Style::new(Green),
+        json: Style::new(Default),
     }
 }
 
@@ -210,23 +257,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn style_open_emits_sgr_truecolor() {
+    fn style_open_emits_ansi_sgr() {
         let mut out = Vec::new();
-        Style::rgb(0xff, 0x00, 0x80).bold().open(&mut out);
-        assert_eq!(&out[..], b"\x1b[1;38;2;255;0;128m");
+        Style::new(AnsiColor::BrightRed).bold().open(&mut out);
+        assert_eq!(&out[..], b"\x1b[1;91m");
     }
 
     #[test]
-    fn style_open_with_no_attrs() {
+    fn style_open_normal_color() {
         let mut out = Vec::new();
-        Style::rgb(0x12, 0x34, 0x56).open(&mut out);
-        assert_eq!(&out[..], b"\x1b[38;2;18;52;86m");
+        Style::new(AnsiColor::Yellow).open(&mut out);
+        assert_eq!(&out[..], b"\x1b[33m");
     }
 
     #[test]
-    fn theme_by_name_falls_back_to_tokyo_night() {
-        assert_eq!(Theme::by_name("does-not-exist").name, "tokyo-night");
-        assert_eq!(Theme::by_name("dracula").name, "dracula");
-        assert_eq!(Theme::by_name("catppuccin-mocha").name, "catppuccin-mocha");
+    fn style_open_underlined_blue() {
+        let mut out = Vec::new();
+        Style::new(AnsiColor::BrightBlue).underline().open(&mut out);
+        assert_eq!(&out[..], b"\x1b[4;94m");
+    }
+
+    #[test]
+    fn style_open_default_color_no_attrs_is_reset() {
+        let mut out = Vec::new();
+        Style::new(AnsiColor::Default).open(&mut out);
+        // No attributes and no color → `ESC [ 0 m` (reset sentinel).
+        assert_eq!(&out[..], b"\x1b[0m");
+    }
+
+    #[test]
+    fn auto_theme_name_is_auto() {
+        assert_eq!(auto().name, "auto");
+    }
+
+    #[test]
+    fn by_name_always_returns_auto() {
+        assert_eq!(Theme::by_name("tokyo-night").name, "auto");
+        assert_eq!(Theme::by_name("dracula").name, "auto");
+        assert_eq!(Theme::by_name("catppuccin-mocha").name, "auto");
+        assert_eq!(Theme::by_name("literally-anything").name, "auto");
     }
 }
